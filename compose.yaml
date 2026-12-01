@@ -1,0 +1,100 @@
+name: mood
+services:
+  db:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    mem_limit: 384m
+    cpus: 0.75
+    command: [postgres, -c, shared_buffers=64MB, -c, max_connections=40]
+    environment:
+      POSTGRES_DB: mood
+      POSTGRES_USER: mood_owner
+      POSTGRES_PASSWORD: ${MOOD_DB_PASSWORD:?Set MOOD_DB_PASSWORD}
+      MOOD_REST_PASSWORD: ${MOOD_REST_PASSWORD:?Set MOOD_REST_PASSWORD}
+    volumes:
+      - mood-data:/var/lib/postgresql/data
+      - ./deploy/init-db.sh:/docker-entrypoint-initdb.d/00-init.sh:ro
+      - ./supabase/migrations:/migrations:ro
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U mood_owner -d mood']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    networks: [backend]
+  rest:
+    image: postgrest/postgrest:v14.3
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.5
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${MOOD_REST_PASSWORD}@db:5432/mood
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: ${MOOD_JWT_SECRET:?Set MOOD_JWT_SECRET}
+    depends_on:
+      db: { condition: service_healthy }
+    ports: ['127.0.0.1:35483:3000']
+    networks: [backend]
+  app:
+    image: mood:local
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.runtime
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 1.0
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: 3000
+      NEXT_PUBLIC_APP_URL: https://mood.diegodella.ar
+      SUPABASE_REST_URL: http://rest:3000
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?Set service key}
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET}
+      CRON_SECRET: ${CRON_SECRET:?Set CRON_SECRET}
+      ADMIN_SECRET: ${ADMIN_SECRET:?Set ADMIN_SECRET}
+    ports: ['127.0.0.1:3483:3000']
+    depends_on: [rest]
+    networks: [backend]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+  backup:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    user: '1000:1000'
+    mem_limit: 128m
+    cpus: 0.25
+    environment:
+      PGHOST: db
+      PGUSER: mood_owner
+      PGDATABASE: mood
+      PGPASSWORD: ${MOOD_DB_PASSWORD}
+    entrypoint: [/bin/bash, /backup.sh]
+    volumes:
+      - ./deploy/backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [backend]
+  tunnel:
+    image: cloudflare/cloudflared:2026.10.0
+    profiles: [public]
+    restart: unless-stopped
+    user: '1000:1000'
+    network_mode: host
+    command: [tunnel, --config, /etc/cloudflared/config.yml, --no-autoupdate, run]
+    volumes:
+      - ./.runtime:/etc/cloudflared:ro
+    mem_limit: 128m
+    cpus: 0.25
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+networks:
+  backend:
+volumes:
+  mood-data:

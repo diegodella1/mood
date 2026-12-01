@@ -2,9 +2,10 @@
 
 import { createContext, useContext, useEffect, useState, ReactNode, useCallback } from 'react';
 import useSWR from 'swr';
-import { STORAGE_KEYS } from '@/lib/constants';
+import { usePathname } from 'next/navigation';
 import { getUserTimezone } from '@/lib/timezone';
 import { AuraType } from '@/lib/auras';
+import { userRequest, userResponseError } from '@/lib/user-client';
 
 interface User {
   id: string;
@@ -31,6 +32,23 @@ interface UserContextType {
 
 const UserContext = createContext<UserContextType | null>(null);
 
+let bootstrapRequest: Promise<void> | null = null;
+function initializeUser() {
+  if (!bootstrapRequest) {
+    bootstrapRequest = (async () => {
+      const current = await userRequest('/api/users/me');
+      if (current.ok) return;
+      if (current.status !== 401 && current.status !== 404) throw userResponseError(current);
+      const response = await userRequest('/api/users/bootstrap', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ timezone: getUserTimezone() }),
+      });
+      if (!response.ok) throw userResponseError(response);
+    })().finally(() => { bootstrapRequest = null; });
+  }
+  return bootstrapRequest;
+}
+
 function mapUser(data: Record<string, unknown>): User {
   return {
     id: data.id as string,
@@ -49,40 +67,26 @@ function mapUser(data: Record<string, unknown>): User {
 }
 
 async function fetchCurrentUser(): Promise<User> {
-  const response = await fetch('/api/users/me');
+  const response = await userRequest('/api/users/me');
   if (!response.ok) {
-    throw new Error('Failed to load user');
+    throw userResponseError(response);
   }
   return mapUser(await response.json());
 }
 
 export function UserProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const [bootstrapped, setBootstrapped] = useState(false);
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
+    if (pathname.startsWith('/s/') || pathname === '/privacy' || bootstrapped) return;
 
     const bootstrap = async () => {
       try {
-        const legacyUserId = localStorage.getItem(STORAGE_KEYS.USER_ID) || undefined;
-        const response = await fetch('/api/users/bootstrap', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            timezone: getUserTimezone(),
-            legacyUserId,
-          }),
-        });
-
-        if (!response.ok) {
-          throw new Error('Failed to bootstrap user');
-        }
-
-        const data = await response.json();
-        if (data.id) {
-          localStorage.setItem(STORAGE_KEYS.USER_ID, data.id);
-        }
+        await initializeUser();
       } catch (err) {
         if (!cancelled) {
           setBootstrapError(err instanceof Error ? err.message : 'Unknown error');
@@ -96,7 +100,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [pathname, bootstrapped]);
 
   const { data: user, error, isLoading, mutate } = useSWR(
     bootstrapped && !bootstrapError ? '/api/users/me' : null,
@@ -108,7 +112,15 @@ export function UserProvider({ children }: { children: ReactNode }) {
   );
 
   const refreshUser = useCallback(async () => {
-    await mutate();
+    setRetrying(true);
+    setBootstrapError(null);
+    try {
+      await initializeUser();
+      await mutate(await fetchCurrentUser(), { revalidate: false });
+      setBootstrapped(true);
+    } catch (err) {
+      setBootstrapError(err instanceof Error ? err.message : 'No pudimos abrir tu diario.');
+    } finally { setRetrying(false); }
   }, [mutate]);
 
   const updateUser = useCallback(async (updates: Partial<User>) => {
@@ -144,7 +156,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
     <UserContext.Provider
       value={{
         user: user ?? null,
-        isLoading: !bootstrapped || isLoading,
+        isLoading: retrying || !bootstrapped || isLoading,
         error: bootstrapError || (error instanceof Error ? error.message : null),
         refreshUser,
         updateUser,

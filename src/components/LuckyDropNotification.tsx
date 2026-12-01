@@ -123,14 +123,14 @@ export function LuckyDropNotification() {
                 animate={{
                   opacity: [0, 1, 0],
                   scale: [0, 1, 0],
-                  x: Math.random() * 300 - 150,
-                  y: Math.random() * 300 - 150,
+                  x: Math.sin(i * 2.4) * 150,
+                  y: Math.cos(i * 2.4) * 150,
                 }}
                 transition={{
                   duration: 2,
-                  delay: Math.random() * 0.5,
+                  delay: (i % 5) * 0.1,
                   repeat: Infinity,
-                  repeatDelay: Math.random() * 2,
+                  repeatDelay: (i % 4) * 0.5,
                 }}
                 className="absolute top-1/2 left-1/2 w-1 h-1 bg-[var(--color-aurora-amber)] rounded-full"
               />

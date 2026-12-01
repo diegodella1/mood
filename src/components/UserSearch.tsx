@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useUser } from '@/providers/UserProvider';
 import { debounce } from '@/lib/utils';
@@ -79,8 +79,8 @@ export function UserSearch({ isOpen, onClose }: UserSearchProps) {
   }, [user?.id, isOpen]);
 
   // Search users
-  const searchUsers = useCallback(
-    debounce(async (searchQuery: string) => {
+  const searchUsers = useMemo(
+    () => debounce(async (searchQuery: string) => {
       if (!searchQuery.trim() || searchQuery.length < 2) {
         setResults([]);
         setIsSearching(false);

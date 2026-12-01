@@ -1,11 +1,11 @@
 {
-  "name": "Global Pulse",
-  "short_name": "Pulse",
-  "description": "A real-time mood tracker game. Pick an emoji 3 times a day, build streaks, climb leaderboards, and see how the world feels.",
+  "name": "Mood",
+  "short_name": "Mood",
+  "description": "Hacé check-in, explorá ciudades y desbloqueá tu próximo logro.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0a0a0a",
-  "theme_color": "#0a0a0a",
+  "background_color": "#faf9f4",
+  "theme_color": "#faf9f4",
   "orientation": "portrait",
   "icons": [
     {
@@ -20,5 +20,6 @@
       "type": "image/svg+xml",
       "purpose": "any maskable"
     }
-  ]
+  ],
+  "lang": "es-AR"
 }

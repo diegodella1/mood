@@ -38,6 +38,9 @@ yarn-error.log*
 .env.development.local
 .env.test.local
 .env.production.local
+.env.deploy
+/backups/
+/artifacts/
 # Keep .env.example for reference
 !.env.example
 
@@ -74,3 +77,6 @@ logs/
 # yarn.lock
 # pnpm-lock.yaml
 # bun.lockb
+
+# Dedicated tunnel credentials
+/.runtime/

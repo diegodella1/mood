@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { hmacSha256Hex, timingSafeEqualString } from '@/lib/crypto-auth';
 
-export const USER_SESSION_COOKIE = 'gp_session';
+export const USER_SESSION_COOKIE = process.env.NODE_ENV === 'production' ? '__Host-mood_session' : 'mood_session';
 export const ADMIN_SESSION_COOKIE = 'gp_admin';
 
 const USER_SESSION_MAX_AGE = 60 * 60 * 24 * 400;
@@ -25,21 +25,21 @@ function cookieSecure(): boolean {
   return process.env.NODE_ENV === 'production';
 }
 
-export function signUserSession(userId: string): string {
-  const signature = hmacSha256Hex(getSessionSecret(), `user:${userId}`);
-  return `${userId}.${signature}`;
+export function signUserSession(userId: string, issuedAt = Date.now()): string {
+  const payload = `${userId}.${issuedAt}`;
+  const signature = hmacSha256Hex(getSessionSecret(), `user:${payload}`);
+  return `${payload}.${signature}`;
 }
 
 export function verifyUserSession(token: string | undefined | null): string | null {
   if (!token) return null;
-  const separator = token.indexOf('.');
-  if (separator <= 0) return null;
-
-  const userId = token.slice(0, separator);
-  const signature = token.slice(separator + 1);
-  if (!userId || !signature) return null;
-
-  const expected = hmacSha256Hex(getSessionSecret(), `user:${userId}`);
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [userId, timestamp, signature] = parts;
+  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(userId)) return null;
+  const issuedAt = Number(timestamp);
+  if (!Number.isFinite(issuedAt) || issuedAt > Date.now() || Date.now() - issuedAt > USER_SESSION_MAX_AGE * 1000) return null;
+  const expected = hmacSha256Hex(getSessionSecret(), `user:${userId}.${timestamp}`);
   if (!timingSafeEqualString(signature, expected)) {
     return null;
   }
@@ -71,7 +71,14 @@ export function verifyAdminSession(
 }
 
 export function getSessionUserId(request: NextRequest): string | null {
-  return verifyUserSession(request.cookies.get(USER_SESSION_COOKIE)?.value);
+  const current = verifyUserSession(request.cookies.get(USER_SESSION_COOKIE)?.value);
+  if (current) return current;
+  // Preserve valid older Mood sessions without accepting cookies signed by other apps.
+  for (const cookie of request.cookies.getAll('gp_session')) {
+    const legacy = verifyUserSession(cookie.value);
+    if (legacy) return legacy;
+  }
+  return null;
 }
 
 export function hasAdminSession(request: NextRequest): boolean {
@@ -127,6 +134,9 @@ export function clearAdminSessionCookie(response: NextResponse): NextResponse {
 }
 
 export function getClientIp(request: NextRequest): string {
+  // Cloudflare overwrites this header; client-supplied X-Forwarded-For may contain spoofed prefixes.
+  const cloudflareIp = request.headers.get('cf-connecting-ip');
+  if (cloudflareIp) return cloudflareIp;
   const forwarded = request.headers.get('x-forwarded-for');
   if (forwarded) {
     return forwarded.split(',')[0]?.trim() || 'unknown';

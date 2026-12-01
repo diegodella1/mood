@@ -79,7 +79,7 @@ CREATE INDEX IF NOT EXISTS idx_agg_country_window ON aggregates_country_window(c
 -- Users indexes
 CREATE INDEX IF NOT EXISTS idx_users_streak ON users(streak_days DESC) WHERE streak_days > 0;
 CREATE INDEX IF NOT EXISTS idx_users_push_optin ON users(push_opt_in) WHERE push_opt_in = TRUE;
-CREATE INDEX IF NOT EXISTS idx_users_last_pulse ON users(last_pulse_at DESC);
+CREATE INDEX IF NOT EXISTS idx_users_last_pulse ON users(last_pulse_date DESC);
 
 -- ============================================
 -- 4. RATE LIMITING FUNCTIONS
@@ -130,9 +130,9 @@ CREATE TABLE IF NOT EXISTS rate_limit_log (
 CREATE INDEX IF NOT EXISTS idx_rate_limit_lookup
   ON rate_limit_log(user_id, action_type, created_at DESC);
 
--- Auto-cleanup old rate limit entries (keep last 24 hours)
+-- Index timestamps for cleanup; NOW() cannot appear in a partial index predicate.
 CREATE INDEX IF NOT EXISTS idx_rate_limit_cleanup
-  ON rate_limit_log(created_at) WHERE created_at < NOW() - INTERVAL '24 hours';
+  ON rate_limit_log(created_at);
 
 -- ============================================
 -- 5. MOOD MATCH TRACKING FOR BADGES
@@ -242,6 +242,7 @@ COMMENT ON TABLE rate_limit_log IS 'Tracks recent actions for rate limiting. Aut
 -- ============================================
 
 -- Update the badge stats function to include new tracking fields
+DROP FUNCTION IF EXISTS get_user_badge_stats(UUID);
 CREATE OR REPLACE FUNCTION get_user_badge_stats(p_user_id UUID)
 RETURNS TABLE (
   current_streak INTEGER,
@@ -265,11 +266,10 @@ BEGIN
     u.streak_days AS current_streak,
     (SELECT COUNT(*) FROM pulses WHERE user_id = p_user_id) AS total_pulses,
     (
-      SELECT COUNT(DISTINCT DATE(created_at))
-      FROM pulses
-      WHERE user_id = p_user_id
-      GROUP BY DATE(created_at)
-      HAVING COUNT(*) >= 3
+      SELECT COUNT(*) FROM (
+        SELECT DATE(created_at) FROM pulses WHERE user_id = p_user_id
+        GROUP BY DATE(created_at) HAVING COUNT(*) >= 3
+      ) days
     ) AS perfect_days,
     (
       SELECT COUNT(*)
@@ -278,7 +278,7 @@ BEGIN
       WHERE p.user_id = p_user_id
     ) AS reactions_received,
     (SELECT COUNT(*) FROM reactions WHERE from_user_id = p_user_id) AS reactions_given,
-    (SELECT COUNT(DISTINCT emoji) FROM pulses WHERE user_id = p_user_id) AS unique_moods,
+    (SELECT COUNT(DISTINCT mood) FROM pulses WHERE user_id = p_user_id) AS unique_moods,
     (
       SELECT COUNT(*)
       FROM pulses

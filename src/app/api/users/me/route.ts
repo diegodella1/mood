@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase/server';
-import { requireUser } from '@/lib/session';
+import { requireUser, applyUserSessionCookie, USER_SESSION_COOKIE } from '@/lib/session';
 
 export async function GET(request: NextRequest) {
   const session = requireUser(request);
@@ -8,7 +8,7 @@ export async function GET(request: NextRequest) {
 
   const { data: user, error } = await supabaseAdmin
     .from('users')
-    .select()
+    .select('id, timezone, country_code, city_id, display_name, referral_code, created_at')
     .eq('id', session.userId)
     .single();
 
@@ -16,5 +16,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'User not found' }, { status: 404 });
   }
 
-  return NextResponse.json(user);
+  const response = NextResponse.json(user);
+  return request.cookies.has(USER_SESSION_COOKIE) ? response : applyUserSessionCookie(response, user.id);
 }

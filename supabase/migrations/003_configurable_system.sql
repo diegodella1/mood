@@ -55,9 +55,7 @@ CREATE TABLE IF NOT EXISTS app_config (
 );
 
 -- Insert default config
-INSERT INTO app_config (id, config) VALUES ('main', (
-    SELECT config FROM app_config WHERE id = 'main'
-)) ON CONFLICT (id) DO NOTHING;
+INSERT INTO app_config (id) VALUES ('main') ON CONFLICT (id) DO NOTHING;
 
 -- ============================================
 -- 2. WINDOW_SCHEDULES: Per-timezone schedules

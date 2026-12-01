@@ -386,7 +386,7 @@ CREATE INDEX IF NOT EXISTS idx_users_city_streak ON users(city_id, streak_days D
 CREATE INDEX IF NOT EXISTS idx_users_streak_rank ON users(streak_days DESC) WHERE streak_days > 0;
 
 -- Share tracking
-CREATE INDEX IF NOT EXISTS idx_share_events_daily ON share_events(created_at DESC) WHERE created_at > NOW() - INTERVAL '24 hours';
+CREATE INDEX IF NOT EXISTS idx_share_events_daily ON share_events(created_at DESC);
 
 COMMENT ON TABLE referrals IS 'Tracks user referrals for viral growth. Each user can only be referred once.';
 COMMENT ON TABLE share_events IS 'Tracks share actions for analytics and viral loop optimization.';

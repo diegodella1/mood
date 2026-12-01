@@ -4,11 +4,13 @@ import { v4 as uuidv4 } from 'uuid';
 import { supabaseAdmin } from '@/lib/supabase/server';
 import { applyUserSessionCookie, getSessionUserId } from '@/lib/session';
 import { normalizeCityId } from '@/lib/cities-geo';
+import { limitJournal } from '@/lib/journal-server';
 
 const bootstrapSchema = z.object({
-  timezone: z.string().min(1).max(100),
-  userId: z.string().uuid().optional(),
-  legacyUserId: z.string().uuid().optional(),
+  timezone: z.string().min(1).max(100).refine((value) => {
+    try { new Intl.DateTimeFormat('es', { timeZone: value }); return true; }
+    catch { return false; }
+  }, 'Invalid timezone'),
   countryCode: z.string().max(8).nullable().optional(),
   cityId: z.string().max(64).nullable().optional(),
   displayName: z.string().max(20).nullable().optional(),
@@ -44,29 +46,14 @@ async function ensureReferralCode(existingCode: string | null | undefined): Prom
 
 export async function POST(request: NextRequest) {
   try {
+    const limited = await limitJournal(request, 'bootstrap');
+    if (limited) return limited;
     const body = await request.json();
     const data = bootstrapSchema.parse(body);
 
     const sessionUserId = getSessionUserId(request);
-    const migrationId = data.legacyUserId || data.userId;
-
-    let userId = sessionUserId;
-
-    if (!userId && migrationId) {
-      const { data: existing } = await supabaseAdmin
-        .from('users')
-        .select('id')
-        .eq('id', migrationId)
-        .maybeSingle();
-
-      if (existing?.id) {
-        userId = existing.id;
-      }
-    }
-
-    if (!userId) {
-      userId = uuidv4();
-    }
+    // A public identifier is never proof of account ownership.
+    const userId = sessionUserId || uuidv4();
 
     const { data: existingUser } = await supabaseAdmin
       .from('users')
@@ -76,15 +63,10 @@ export async function POST(request: NextRequest) {
 
     const referralCode = await ensureReferralCode(existingUser?.referral_code);
 
-    const headerCountry =
-      request.headers.get('x-vercel-ip-country') ||
-      request.headers.get('cf-ipcountry') ||
-      null;
+    const headerCountry = null;
 
     const explicitCity = data.cityId !== undefined ? normalizeCityId(data.cityId) : undefined;
-    const headerCity = normalizeCityId(
-      request.headers.get('x-vercel-ip-city') || request.headers.get('cf-ipcity')
-    );
+    const headerCity = null;
 
     const countryCode =
       data.countryCode !== undefined
@@ -128,7 +110,7 @@ export async function POST(request: NextRequest) {
         onConflict: 'id',
         ignoreDuplicates: false,
       })
-      .select()
+      .select('id, timezone, country_code, city_id, display_name, referral_code, created_at')
       .single();
 
     if (error) {

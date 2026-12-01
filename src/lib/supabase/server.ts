@@ -5,7 +5,7 @@ let supabaseAdminClient: SupabaseClient | null = null;
 function getSupabaseAdmin(): SupabaseClient {
   if (supabaseAdminClient) return supabaseAdminClient;
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseUrl = process.env.SUPABASE_REST_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
   if (!supabaseUrl || !supabaseServiceKey) {
@@ -13,6 +13,10 @@ function getSupabaseAdmin(): SupabaseClient {
   }
 
   supabaseAdminClient = createClient(supabaseUrl, supabaseServiceKey, {
+    ...(process.env.SUPABASE_REST_URL ? {
+      global: { fetch: (input: RequestInfo | URL, init?: RequestInit) =>
+        fetch(String(input).replace(`${supabaseUrl}/rest/v1`, supabaseUrl), init) },
+    } : {}),
     auth: {
       autoRefreshToken: false,
       persistSession: false,

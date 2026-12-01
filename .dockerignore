@@ -7,3 +7,14 @@ npm-debug.log
 .gitignore
 .env*
 !.env.example
+.runtime
+backups
+artifacts
+.agents
+.agent
+.codex
+.claude
+.cursor
+.gemini
+.opencode
+.windsurf
